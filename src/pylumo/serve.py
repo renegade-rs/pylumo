@@ -40,7 +40,13 @@ __all__ = [
     "main",
 ]
 
-DEFAULT_ADDR = "0.0.0.0:8443"
+# Default listen address is loopback-only so the API key and prompt/response
+# content are never exposed to the network unless the operator opts in. Use
+# --expose (bind all interfaces) or an explicit --addr to reach the server from
+# the local LAN.
+DEFAULT_ADDR = "127.0.0.1:8443"
+# Address used to reach every interface when --expose is set.
+EXPOSE_ADDR = "0.0.0.0"
 API_KEY_FILE = "lumo-api-key"
 API_KEY_BYTES = 32
 
@@ -662,7 +668,8 @@ def main() -> None:
 
     Starts a local OpenAI-compatible server backed by the pyLumo client.
     The API key is resolved from the environment or the persisted key
-    file (never from argv), and the server listens on all interfaces by default.
+    file (never from argv). The server binds to loopback by default; use
+    --expose (all interfaces) or an explicit --addr to reach it from the LAN.
     """
     addr_default = os.environ.get("LUMO_ENDPOINT") or DEFAULT_ADDR
     web_default = os.environ.get(
@@ -677,8 +684,15 @@ def main() -> None:
     parser.add_argument(
         "--addr",
         default=addr_default,
-        help=f"Listen address and port (default: {DEFAULT_ADDR}; "
-        "overridable via env LUMO_ENDPOINT)",
+        help=f"Listen address and port (default: {DEFAULT_ADDR}, loopback "
+        "only; overridable via env LUMO_ENDPOINT)",
+    )
+    parser.add_argument(
+        "--expose",
+        action="store_true",
+        help="Bind all interfaces (LAN-reachable) instead of loopback only. "
+        "Keeps the --addr port. Plain HTTP then sends the API key "
+        "unencrypted; combine with --tls-cert/--tls-key.",
     )
     parser.add_argument(
         "--new-api-key",
@@ -701,6 +715,9 @@ def main() -> None:
     except ValueError as e:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(2)
+    if args.expose:
+        # Keep the configured port, bind every interface instead of loopback.
+        addr = (EXPOSE_ADDR, addr[1])
 
     if bool(args.tls_cert) != bool(args.tls_key):
         print(
@@ -738,7 +755,7 @@ def main() -> None:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(args.tls_cert, args.tls_key)
         server.socket = context.wrap_socket(server.socket, server_side=True)
-    _print_banner(scheme, args.addr, api_key, args.tls_cert)
+    _print_banner(scheme, f"{addr[0]}:{addr[1]}", api_key, args.tls_cert)
     threading.Thread(target=_sample_system, args=(server,), daemon=True).start()
     try:
         server.serve_forever()

@@ -190,6 +190,10 @@ pylumo-serve [OPTIONS]
 Options:
   --addr ADDR           Listen address and port (default: 127.0.0.1:8443;
                         overridable via env LUMO_ENDPOINT)
+  --expose              Bind all interfaces (LAN-reachable) instead of
+                         loopback only, keeping the --addr port. Plain HTTP
+                         then sends the API key unencrypted; combine with
+                         --tls-cert/--tls-key before trusting the network.
   --new-api-key         Generate and persist a new API key
   --tls-cert TLS_CERT   TLS certificate path
   --tls-key TLS_KEY     TLS private key path
