@@ -48,6 +48,10 @@ __all__ = [
 DEFAULT_ADDR = "127.0.0.1:8443"
 # Address used to reach every interface when --expose is set.
 EXPOSE_ADDR = "0.0.0.0"
+# Hosts considered local-only for the plain-HTTP warning and monitor view.
+LOOPBACK_HOSTS = ("127.0.0.1", "::1", "localhost")
+# Cap on the /api/settings request body.
+SETTINGS_MAX_BODY = 4096
 API_KEY_FILE = "lumo-api-key"
 API_KEY_BYTES = 32
 
@@ -126,6 +130,15 @@ def resolve_api_key(new_key: bool) -> str:
         if env and env.strip():
             return env.strip()
     return load_or_generate_api_key(os.path.join(_config_dir(), API_KEY_FILE))
+
+
+def load_settings() -> ConfigManager:
+    """Return the persisted settings store for the server.
+
+    Returns:
+        A ConfigManager rooted at the secure application directory
+    """
+    return ConfigManager(str(pyLumo._get_secure_app_dir()))
 
 
 def parse_addr(addr: str) -> tuple:
@@ -339,12 +352,16 @@ class LumoAPIHandler(BaseHTTPRequestHandler):
             self._handle_requests()
         elif self.path == "/api/status":
             self._handle_status()
+        elif self.path == "/api/settings":
+            self._handle_settings_get()
         else:
             self._send_json(404, self._error("Unknown endpoint."))
 
     def do_POST(self) -> None:
         if self.path == "/v1/chat/completions":
             self._handle_chat()
+        elif self.path == "/api/settings":
+            self._handle_settings_post()
         else:
             self._send_json(404, self._error("Unknown endpoint."))
 
@@ -398,6 +415,65 @@ class LumoAPIHandler(BaseHTTPRequestHandler):
             "last": server.metrics.last_finished(),
             "system": dict(server.system),
         })
+
+    def _settings_view(self) -> dict:
+        """Return the monitor-facing bind settings view."""
+        server = self.server
+        host, port = server.bound_addr
+        try:
+            saved = bool(server.settings.get_expose_lan())
+        except Exception:
+            saved = bool(server.expose_lan_setting)
+        return {
+            # The persisted setting, i.e. what the next start will bind to.
+            "expose_lan": saved,
+            # The address this process actually bound at startup.
+            "bound_host": host,
+            "bound_port": port,
+            "bound_loopback": host in LOOPBACK_HOSTS,
+            # True when the live bind came from --addr/--expose/LUMO_ENDPOINT,
+            # which outrank the persisted setting and cannot be changed here.
+            "cli_override": bool(getattr(server, "cli_bind_override", False)),
+            "restart_required": saved != server.expose_lan_setting,
+            "editable": server.settings is not None,
+        }
+
+    def _handle_settings_get(self) -> None:
+        if not self._check_auth():
+            return
+        self._send_json(200, self._settings_view())
+
+    def _handle_settings_post(self) -> None:
+        if not self._check_auth():
+            return
+        server = self.server
+        if server.settings is None:
+            self._send_json(503, self._error(
+                "Settings storage is unavailable; the bind setting cannot be "
+                "changed on this server."))
+            return
+        length = int(self.headers.get("Content-Length", 0))
+        if length <= 0 or length > SETTINGS_MAX_BODY:
+            self._send_json(400, self._error(
+                f"Settings body must be 1-{SETTINGS_MAX_BODY} bytes."))
+            return
+        try:
+            body = json.loads(self.rfile.read(length))
+        except (json.JSONDecodeError, ValueError):
+            self._send_json(400, self._error("Invalid JSON body."))
+            return
+        if not isinstance(body, dict) or not isinstance(
+            body.get("expose_lan"), bool
+        ):
+            self._send_json(400, self._error(
+                "Expected a JSON object with a boolean 'expose_lan' field."))
+            return
+        try:
+            server.settings.set_expose_lan(body["expose_lan"])
+        except Exception as e:
+            self._send_json(500, self._error(f"Could not save setting: {e}"))
+            return
+        self._send_json(200, self._settings_view())
 
     def _finish(self, record, state: str, result=None) -> None:
         record.state = state
@@ -602,12 +678,17 @@ class LumoAPIServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
-    def __init__(self, addr, api_key, client, web_search=False):
+    def __init__(self, addr, api_key, client, web_search=False, settings=None):
         host, port = addr
         super().__init__((host, port), LumoAPIHandler)
         self.api_key = api_key
         self.client = client
         self.web_search = web_search
+        self.settings = settings
+        # The address actually bound, and the setting that drives it. The
+        # setting may differ from the live bind when --addr/--expose/env won.
+        self.bound_addr = (host, port)
+        self.expose_lan_setting = host == EXPOSE_ADDR
         self.metrics = Metrics()
         self.system = {
             "cpu_percent": None,
@@ -723,11 +804,17 @@ def main() -> None:
     # LAN exposure precedence: an explicit --expose flag always wins; otherwise
     # fall back to the persisted "expose to LAN" setting, but only when the
     # address was not already chosen explicitly via --addr or LUMO_ENDPOINT.
+    # The settings store backs the monitor's bind toggle; load it regardless of
+    # whether a CLI/env override won, so a change can always be persisted.
+    settings = None
+    try:
+        settings = load_settings()
+    except Exception:
+        settings = None
     expose = args.expose
-    if not expose and not explicit_addr and not env_addr:
+    if not expose and not explicit_addr and not env_addr and settings is not None:
         try:
-            cfg = ConfigManager(str(pyLumo._get_secure_app_dir()))
-            expose = cfg.get_expose_lan()
+            expose = settings.get_expose_lan()
         except Exception:
             expose = False
     if expose:
@@ -756,11 +843,16 @@ def main() -> None:
             )
 
     server = LumoAPIServer(
-        addr, api_key, client, web_search=args.web_search)
+        addr, api_key, client, web_search=args.web_search, settings=settings)
+    # A CLI/env-chosen address outranks the persisted setting, so the monitor
+    # shows it as not changeable here.
+    server.cli_bind_override = bool(args.expose or explicit_addr or env_addr)
+    try:
+        server.expose_lan_setting = bool(settings.get_expose_lan())
+    except Exception:
+        pass
     scheme = "https" if args.tls_cert else "http"
-    if scheme == "http" and addr[0] not in (
-        "127.0.0.1", "::1", "localhost"
-    ):
+    if scheme == "http" and addr[0] not in LOOPBACK_HOSTS:
         print(
             "Warning: serving plain HTTP off loopback; the API key "
             "travels unencrypted. Use --tls-cert/--tls-key.",

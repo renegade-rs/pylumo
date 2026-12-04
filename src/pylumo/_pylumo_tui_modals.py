@@ -1061,61 +1061,6 @@ class ToolsModal(ModalScreen[list]):
         self.dismiss(None)
 
 
-class ServerSettingsModal(ModalScreen[Optional[bool]]):
-    """Modal screen for local server (pylumo-serve) settings."""
-
-    BINDINGS = [
-        ("escape", "cancel", "Cancel"),
-    ]
-
-    def __init__(self, expose_lan: bool = False):
-        """Initialize the server settings modal.
-
-        Args:
-            expose_lan: Current persisted "expose to LAN" value.
-        """
-        super().__init__()
-        self.expose_lan = expose_lan
-
-    def compose(self) -> ComposeResult:
-        """Create the server settings interface."""
-        with Container(id="tools-dialog"):
-            yield Static(
-                "[bold #9d4edd]Server Settings[/]",
-                id="tools-title",
-            )
-            yield Static(
-                "Local server (pylumo-serve) bind address:\n",
-                id="tools-description",
-            )
-            yield Checkbox(
-                "Expose to LAN (bind all interfaces)",
-                value=self.expose_lan,
-                id="server-expose-lan",
-            )
-            yield Static(
-                "Off: loopback only (127.0.0.1). On: reachable from your local "
-                "network. Plain HTTP then sends the API key unencrypted - "
-                "enable TLS before trusting the network.",
-                id="tools-note",
-            )
-            with Horizontal(id="tools-buttons"):
-                yield Button("Apply", variant="primary", id="apply-server-button")
-                yield Button("Cancel", variant="default", id="cancel-server-button")
-
-    def on_button_pressed(self, event: Button.Pressed) -> None:
-        """Handle button press."""
-        if event.button.id == "apply-server-button":
-            expose = self.query_one("#server-expose-lan", Checkbox).value
-            self.dismiss(bool(expose))
-        elif event.button.id == "cancel-server-button":
-            self.dismiss(None)
-
-    def action_cancel(self) -> None:
-        """Cancel without changes."""
-        self.dismiss(None)
-
-
 class SplashScreenModal(ModalScreen):
     """Splash screen modal that displays the purple cat image for 1.5 seconds."""
 

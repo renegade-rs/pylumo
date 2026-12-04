@@ -67,12 +67,50 @@ function list() {
   }
 }
 
+function renderBind(s) {
+  $("bind-state").textContent = s.expose_lan ? "LAN (all interfaces)" : "Loopback only";
+  const bound = `${s.bound_host}:${s.bound_port}`;
+  let note = `Listening on ${bound}`;
+  if (!s.editable) note += " · settings storage unavailable";
+  else if (s.cli_override) note += " · set by CLI/env, not changeable here";
+  else if (s.restart_required) note += " · saved, applies at next start";
+  $("bind-note").textContent = note;
+  const btn = $("bind-toggle");
+  btn.disabled = !s.editable || s.cli_override;
+  btn.style.display = s.editable ? "inline-block" : "none";
+  btn.textContent = s.expose_lan ? "Switch to loopback" : "Expose to LAN";
+  btn.dataset.next = s.expose_lan ? "0" : "1";
+}
+
+async function setBind(expose) {
+  const response = await fetch("/api/settings", {
+    method: "POST",
+    cache: "no-store",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ expose_lan: expose }),
+  });
+  if (response.status === 401) {
+    $("auth").style.display = "block";
+    throw new Error("Invalid API key.");
+  }
+  if (!response.ok) {
+    const detail = await response.json().catch(() => null);
+    throw new Error(detail?.error?.message || `HTTP ${response.status}`);
+  }
+  renderBind(await response.json());
+}
+
 async function refresh() {
   try {
-    const [status, history] = await Promise.all([
+    const [status, history, settings] = await Promise.all([
       api("/api/status"),
       api("/api/requests"),
+      api("/api/settings"),
     ]);
+    renderBind(settings);
     records = history.requests;
     notice("");
     const models = status.models || [];
@@ -110,6 +148,19 @@ async function refresh() {
     $("updated").textContent = "Disconnected · retrying";
   }
 }
+
+$("bind-toggle").onclick = async () => {
+  const btn = $("bind-toggle");
+  btn.disabled = true;
+  try {
+    await setBind(btn.dataset.next === "1");
+    notice("");
+  } catch (error) {
+    notice(error.message);
+  } finally {
+    btn.disabled = false;
+  }
+};
 
 $("auth").onsubmit = (event) => {
   event.preventDefault();

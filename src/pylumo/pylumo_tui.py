@@ -81,7 +81,6 @@ SaveChatModal = _pylumo_tui_modals.SaveChatModal
 SaveDebugModal = _pylumo_tui_modals.SaveDebugModal
 SplashScreenModal = _pylumo_tui_modals.SplashScreenModal
 ToolsModal = _pylumo_tui_modals.ToolsModal
-ServerSettingsModal = _pylumo_tui_modals.ServerSettingsModal
 Image = _pylumo_tui_modals.Image
 ConfigManager = _pylumo_config.ConfigManager
 
@@ -166,14 +165,6 @@ class PyLumoTUI(App):
             "ctrl+k", "logout", "Logout", show=True, key_display="^K", priority=True
         ),
         Binding("ctrl+q", "quit", "Quit", show=True, key_display="^Q", priority=True),
-        Binding(
-            "ctrl+o",
-            "server_settings",
-            "Server",
-            show=True,
-            key_display="^O",
-            priority=True,
-        ),
         Binding("ctrl+c", "quit", "Quit", show=False, priority=True),
         Binding(
             "ctrl+backslash", "command_palette", show=True
@@ -1120,25 +1111,6 @@ class PyLumoTUI(App):
 
         self.push_screen(ToolsModal(self.enabled_tools), handle_tools_selection)
 
-    def action_server_settings(self) -> None:
-        """Open the local server settings modal."""
-
-        def handle_server_settings(result: Optional[bool]) -> None:
-            """Persist the chosen LAN-exposure setting."""
-            if result is None:
-                return
-            self.config.set_expose_lan(result)
-            state = "LAN (all interfaces)" if result else "loopback only"
-            self.query_one("#status-bar", StatusBar).update_status(
-                f"Server bind: {state} (applies to next pylumo-serve start)",
-                "success",
-            )
-
-        self.push_screen(
-            ServerSettingsModal(self.config.get_expose_lan()),
-            handle_server_settings,
-        )
-
     def update_file_list(self) -> None:
         """Update the file list display."""
         file_list_container = self.query_one("#file-list-container", Horizontal)
@@ -2077,7 +2049,6 @@ class CustomFooter(Horizontal):
         yield FooterItem("^U Upload File", "upload_file", id="footer-upload")
         yield FooterItem("^X Clear Chat", "clear", id="footer-clear")
         yield FooterItem("^S Save Chat", "save_chat", id="footer-save")
-        yield FooterItem("^O Server", "server_settings", id="footer-server")
         yield FooterItem("F2 Debug Panel", "toggle_debug", id="footer-debug")
         yield FooterItem("F10 Save Debug", "save_debug", id="footer-save-debug")
         yield FooterItem("F1 About", "show_about", id="footer-about")

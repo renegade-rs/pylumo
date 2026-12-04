@@ -110,7 +110,6 @@ pylumo-tui
 | `^L` | Login to Proton |
 | `^K` | Logout |
 | `^S` | Save chat |
-| `^O` | Server settings (loopback/LAN bind) |
 | `^U` | Upload file |
 | `^X` | Clear chat |
 | `F1` | About |
@@ -185,9 +184,9 @@ file. If neither exists, a new 64-char hex key is generated, persisted with
 mode 0600, and printed once to stderr at startup.
 
 The server binds to loopback by default. To reach it from the local network,
-toggle **Server settings → Expose to LAN** in the TUI (`^O`), pass `--expose`,
-or set `--addr`/`LUMO_ENDPOINT`. The flag/`--addr`/env win over the persisted
-setting.
+toggle **Bind → Expose to LAN** on the monitor page (requires the API key),
+pass `--expose`, or set `--addr`/`LUMO_ENDPOINT`. Flag/env/explicit `--addr`
+win over the persisted setting, and changing it takes effect at the next start.
 
 **Server Options:**
 ```
@@ -197,9 +196,10 @@ Options:
   --addr ADDR           Listen address and port (default: 127.0.0.1:8443;
                         overridable via env LUMO_ENDPOINT)
   --expose              Bind all interfaces (LAN-reachable) instead of
-                         loopback only, keeping the --addr port. Plain HTTP
-                         then sends the API key unencrypted; combine with
-                         --tls-cert/--tls-key before trusting the network.
+                        loopback only, keeping the --addr port. Plain HTTP
+                        then sends the API key unencrypted; combine with
+                        --tls-cert/--tls-key before trusting the network.
+                        The monitor page can also toggle this setting.
   --new-api-key         Generate and persist a new API key
   --tls-cert TLS_CERT   TLS certificate path
   --tls-key TLS_KEY     TLS private key path
@@ -217,6 +217,8 @@ Options:
 | GET | `/monitor.js` | Monitor page script (no auth) |
 | GET | `/api/requests` | Recent request records (Bearer key) |
 | GET | `/api/status` | Model, in-flight, and system metrics (Bearer key) |
+| GET | `/api/settings` | Server bind settings (Bearer key) |
+| POST | `/api/settings` | Change the persisted bind setting (Bearer key) |
 
 **Reasoning Modes:**
 
