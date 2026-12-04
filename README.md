@@ -110,6 +110,7 @@ pylumo-tui
 | `^L` | Login to Proton |
 | `^K` | Logout |
 | `^S` | Save chat |
+| `^O` | Server settings (loopback/LAN bind) |
 | `^U` | Upload file |
 | `^X` | Clear chat |
 | `F1` | About |
@@ -182,6 +183,11 @@ The API key is never accepted via argv (it stays out of the process list);
 it is read from the `LUMO_API_KEY` environment variable or the persisted key
 file. If neither exists, a new 64-char hex key is generated, persisted with
 mode 0600, and printed once to stderr at startup.
+
+The server binds to loopback by default. To reach it from the local network,
+toggle **Server settings → Expose to LAN** in the TUI (`^O`), pass `--expose`,
+or set `--addr`/`LUMO_ENDPOINT`. The flag/`--addr`/env win over the persisted
+setting.
 
 **Server Options:**
 ```

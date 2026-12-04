@@ -35,6 +35,7 @@ class ConfigManager:
             "auth": {"session_data": None},
             "preferences": {"enabled_tools": [], "theme": "default"},
             "security": {"tls_pinning": True},
+            "server": {"expose_lan": False},
             "app_state": {},
         }
 
@@ -249,3 +250,23 @@ class ConfigManager:
                 Only disable if behind a corporate proxy/VPN with SSL inspection.
         """
         self.set("security.tls_pinning", enabled)
+
+    def get_expose_lan(self) -> bool:
+        """Get the local-server LAN exposure setting.
+
+        Returns:
+            True if pylumo-serve should bind all interfaces (LAN-reachable),
+            False (default) to bind loopback only. The server still lets an
+            explicit --expose flag or --addr / LUMO_ENDPOINT override this.
+        """
+        return self.get("server.expose_lan", False)
+
+    def set_expose_lan(self, enabled: bool) -> None:
+        """Set the local-server LAN exposure setting.
+
+        Args:
+            enabled: True to bind all interfaces (LAN-reachable, plain HTTP
+                then carries the API key unencrypted; pair with TLS), False
+                to bind loopback only (default).
+        """
+        self.set("server.expose_lan", bool(enabled))

@@ -29,6 +29,7 @@ import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from ._pylumo_config import ConfigManager
 from .metrics import STATE_COMPLETED, STATE_ERROR, Metrics
 from .pylumo import LumoModel, LumoTools, pyLumo
 
@@ -669,9 +670,10 @@ def main() -> None:
     Starts a local OpenAI-compatible server backed by the pyLumo client.
     The API key is resolved from the environment or the persisted key
     file (never from argv). The server binds to loopback by default; use
-    --expose (all interfaces) or an explicit --addr to reach it from the LAN.
+    --expose (all interfaces), an explicit --addr, or the persisted
+    "expose to LAN" setting to reach it from the LAN.
     """
-    addr_default = os.environ.get("LUMO_ENDPOINT") or DEFAULT_ADDR
+    env_addr = os.environ.get("LUMO_ENDPOINT")
     web_default = os.environ.get(
         "LUMO_WEB_SEARCH", "").strip().lower() in ("1", "true")
     parser = argparse.ArgumentParser(
@@ -683,7 +685,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--addr",
-        default=addr_default,
+        default=None,
         help=f"Listen address and port (default: {DEFAULT_ADDR}, loopback "
         "only; overridable via env LUMO_ENDPOINT)",
     )
@@ -710,12 +712,25 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    explicit_addr = args.addr is not None
+    addr_str = args.addr or env_addr or DEFAULT_ADDR
     try:
-        addr = parse_addr(args.addr)
+        addr = parse_addr(addr_str)
     except ValueError as e:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(2)
-    if args.expose:
+
+    # LAN exposure precedence: an explicit --expose flag always wins; otherwise
+    # fall back to the persisted "expose to LAN" setting, but only when the
+    # address was not already chosen explicitly via --addr or LUMO_ENDPOINT.
+    expose = args.expose
+    if not expose and not explicit_addr and not env_addr:
+        try:
+            cfg = ConfigManager(str(pyLumo._get_secure_app_dir()))
+            expose = cfg.get_expose_lan()
+        except Exception:
+            expose = False
+    if expose:
         # Keep the configured port, bind every interface instead of loopback.
         addr = (EXPOSE_ADDR, addr[1])
 
